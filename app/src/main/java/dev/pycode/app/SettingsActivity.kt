@@ -59,7 +59,7 @@ class SettingsActivity : AppCompatActivity() {
                 toggle("Format on save (.py, safe formatter)", "formatOnSave", false)
             }
             "Terminal" -> {
-                number("Terminal font size", "termFontSize", 12, 8, 28); number("Output history (lines)", "termHistory", 5000, 200, 100000)
+                number("Terminal font size", "termFontSize", 14, 8, 28); number("Output history (lines)", "termHistory", 5000, 200, 100000)
                 toggle("Split View by default", "splitDefault", false); number("Split ratio: editor % ", "splitRatio", 60, 15, 85)
                 toggle("Clear terminal before each run", "clearOnRun", true)
             }

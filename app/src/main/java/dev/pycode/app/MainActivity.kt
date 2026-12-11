@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private lateinit var drawer: DrawerLayout
     private lateinit var toolbar: MaterialToolbar
     private lateinit var tabsRow: LinearLayout
+    private lateinit var tabScroll: HorizontalScrollView
     private lateinit var status: TextView
     private lateinit var body: LinearLayout
     private lateinit var webView: WebView
@@ -141,15 +142,13 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         toolbar = MaterialToolbar(this).apply {
             setBackgroundColor(color(R.color.bg_secondary)); title = "PyCode"; setTitleTextColor(color(R.color.text))
             navigationIcon = getDrawable(R.drawable.ic_menu)
-            logo = getDrawable(R.drawable.pycode_logo)
             setNavigationOnClickListener { drawer.openDrawer(GravityCompat.START) }
             setOnMenuItemClickListener { onMenu(it.itemId) }
         }
         content.addView(toolbar, lp(MATCH, dp(52)))
-        toolbar.post { toolbar.logo?.setBounds(0, 0, dp(28), dp(28)) }
         buildMenu()
 
-        val tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(color(R.color.bg_main)) }
+        tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(color(R.color.bg_main)) }
         tabsRow = linear(this, false); tabScroll.addView(tabsRow)
         content.addView(tabScroll, lp(MATCH, dp(38)))
 
@@ -198,17 +197,14 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun buildTerminalPanel() {
         val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(color(R.color.bg_secondary)) }
         termHeader = linear(this, false)
-        for ((k, t) in listOf("term" to "TERMINAL", "vars" to "Variables", "stack" to "Call Stack", "watch" to "Watch")) {
-            val c = chip(t) { setPanelMode(k) }; panelTabs[k] = c; termHeader.addView(c)
-        }
-        termHeader.addView(chip("▶ Run again") { lastRun?.invoke() ?: toast("Nothing to run yet") })
-        termHeader.addView(chip("■ Stop") { stopRun() })
-        termHeader.addView(chip("Clear") { terminal.clear() })
-        termHeader.addView(chip("Copy") { copyToClip(terminal.allText()); toast("Output copied") })
-        termHeader.addView(chip("Export") { exportTerminal() })
-        termHeader.addView(chip("Hide") { showTerminal(false) })
-        backBtn = chip("← Editor") { showTerminal(false) }
+        backBtn = chip("←  Editor") { showTerminal(false) }.apply { setTextColor(color(R.color.accent)) }
         termHeader.addView(backBtn)
+        for ((k, t) in listOf("term" to "Output", "vars" to "Variables", "stack" to "Call Stack", "watch" to "Watch")) {
+            val c = chip(t) { setPanelMode(k) }; panelTabs[k] = c; c.visibility = View.GONE; termHeader.addView(c)   // shown only while debugging
+        }
+        termHeader.addView(chip("Run again") { lastRun?.invoke() ?: toast("Nothing to run yet") }.apply { setTextColor(color(R.color.accent)) })
+        termHeader.addView(chip("Stop") { stopRun() }.apply { setTextColor(color(R.color.error)) })
+        termHeader.addView(chip("Clear") { terminal.clear() })
         hs.addView(termHeader); termPanel.addView(hs, lp(MATCH, WRAP))
 
         val dbgScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE; setBackgroundColor(color(R.color.bg_main)) }
@@ -257,7 +253,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         hs.addView(row)
         return hs
     }
-    private fun buildExtraKeysVisibility() { (findViewById<ViewGroup>(android.R.id.content)).findViewWithTag<View>("extrakeys")?.visibility = if (Prefs.bool("extraKeys", true)) View.VISIBLE else View.GONE }
+    private fun buildExtraKeysVisibility() {
+        val page = ::termPanel.isInitialized && termVisible && !(Prefs.bool("splitDefault", false) || debugRun)
+        (findViewById<ViewGroup>(android.R.id.content)).findViewWithTag<View>("extrakeys")?.visibility = if (Prefs.bool("extraKeys", true) && !page) View.VISIBLE else View.GONE
+    }
 
     private fun buildDrawer(): View {
         val col = linear(this).apply { setBackgroundColor(color(R.color.bg_secondary)); isClickable = true }
@@ -397,7 +396,11 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun applyLayout() {
         if (!::body.isInitialized) return
         val split = Prefs.bool("splitDefault", false) || debugRun
-        backBtn.visibility = if (split) View.GONE else View.VISIBLE
+        val page = termVisible && !split
+        tabScroll.visibility = if (page) View.GONE else View.VISIBLE
+        status.visibility = if (page) View.GONE else View.VISIBLE
+        toolbar.title = if (page) "Output" else "PyCode"
+        buildExtraKeysVisibility()
         when {
             !termVisible -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
             split -> {
@@ -854,6 +857,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun launchRun(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
         lastRun = { if (!exec.running) launchRun(file, cwd, root, debug, tab) }
         debugRun = debug
+        listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = if (debug) View.VISIBLE else View.GONE }
         showTerminal(true); setPanelMode("term"); firstPause = true
         if (Prefs.bool("clearOnRun", true)) terminal.clear()
         if (debug) terminal.append("[debug mode - tracing enabled, may be slower]\n", TerminalView.INFO)
@@ -926,7 +930,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         }
         terminal.append("\n$msg\n", if (code == 0) TerminalView.INFO else if (code == -15) "warn" else TerminalView.STDERR)
         runStatus = "Exit code $code"; buildMenu(); updateStatus()
-        if (debugRun) { debugRun = false; applyLayout() }
+        if (debugRun) { debugRun = false; listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }; applyLayout() }
         // detect files changed on disk while the program ran
         tabs.forEach { t -> val old = runStampMap[t.key]; if (old != null && !t.dirty) { val now = FileIo.stamp(this, t.file, t.uri); if (now != old && now != 0L) { reloadTab(t); toast("${t.name} was modified by the program - reloaded") } } }
         runStampMap.clear(); runAlias = null

@@ -20,7 +20,7 @@ import dev.pycode.app.data.Prefs
 class TerminalView(ctx: Context) : RecyclerView(ctx) {
     private val lines = ArrayList<SpannableStringBuilder>()
     private var openLine = false // last line has no trailing newline yet
-    private var fontSize = 12f
+    private var fontSize = 14f
     private val lm = LinearLayoutManager(ctx)
 
     companion object {
@@ -37,7 +37,7 @@ class TerminalView(ctx: Context) : RecyclerView(ctx) {
         setBackgroundColor(Color.parseColor("#10151D"))
         adapter = object : Adapter<VH>() {
             override fun onCreateViewHolder(p: ViewGroup, t: Int) = VH(TextView(p.context).apply {
-                typeface = Typeface.MONOSPACE; layoutParams = LayoutParams(MATCH, WRAP); setPadding(context.dp(8), 0, context.dp(8), 0)
+                typeface = Typeface.MONOSPACE; layoutParams = LayoutParams(MATCH, WRAP); setPadding(context.dp(14), context.dp(1), context.dp(14), context.dp(1)); setLineSpacing(context.dp(3).toFloat(), 1f)
                 movementMethod = LinkMovementMethod.getInstance(); setTextColor(Color.parseColor("#E6EDF3"))
             })
             override fun getItemCount() = lines.size
@@ -47,7 +47,7 @@ class TerminalView(ctx: Context) : RecyclerView(ctx) {
     }
     class VH(v: View) : ViewHolder(v)
 
-    fun applyFont() { fontSize = Prefs.int("termFontSize", 12).toFloat(); adapter?.notifyDataSetChanged() }
+    fun applyFont() { fontSize = Prefs.int("termFontSize", 14).toFloat(); adapter?.notifyDataSetChanged() }
 
     fun append(text: String, kind: String = STDOUT) {
         if (text.isEmpty()) return
