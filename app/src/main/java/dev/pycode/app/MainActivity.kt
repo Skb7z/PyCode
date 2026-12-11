@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             override fun handleOnBackPressed() {
                 when {
                     drawer.isDrawerOpen(GravityCompat.START) -> drawer.closeDrawers()
-                    termVisible && !Prefs.bool("splitDefault", true) -> showTerminal(false)
+                    termVisible && !(Prefs.bool("splitDefault", false) || debugRun) -> showTerminal(false)
                     tabs.any { it.dirty } && !Prefs.bool("autosave", true) -> confirmExit()
                     else -> finish()
                 }
@@ -298,7 +298,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         add(M_SAVE, "Save", R.drawable.ic_save, MenuItem.SHOW_AS_ACTION_IF_ROOM)
         add(M_NEW, "New File", R.drawable.ic_add, MenuItem.SHOW_AS_ACTION_IF_ROOM)
         add(M_OPEN, "Open File"); add(M_PROJECT, "Open Project"); add(M_RECENT, "Recent Files"); add(M_SAVEAS, "Save As…")
-        add(M_SPLIT, "Split View (editor + terminal)").apply { isCheckable = true; isChecked = Prefs.bool("splitDefault", true) }
+        add(M_SPLIT, "Split View (editor + terminal)").apply { isCheckable = true; isChecked = Prefs.bool("splitDefault", false) }
         add(M_TERM, "Terminal"); add(M_DEBUG, "Run with Debugging"); add(M_ENTRY, "Run project entry point")
         add(M_FIND, "Find"); add(M_REPLACE, "Replace"); add(M_GOTO, "Go to Line"); add(M_FOLD, "Fold all / unfold all"); add(M_FORMAT, "Format Code")
         add(M_EXPORT_FILE, "Export current file"); add(M_PALETTE, "Command Palette"); add(M_PKGS, "Package Manager")
@@ -310,7 +310,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_RUN -> if (exec.running) stopRun() else perform(Act.RUN)
             M_SAVE -> perform(Act.SAVE); M_SAVEAS -> perform(Act.SAVE_AS); M_NEW -> perform(Act.NEW); M_OPEN -> perform(Act.OPEN)
             M_PROJECT -> projectMenu(); M_RECENT -> recentDialog()
-            M_SPLIT -> { Prefs.set("splitDefault", !Prefs.bool("splitDefault", true)); buildMenu(); applyLayout() }
+            M_SPLIT -> { Prefs.set("splitDefault", !Prefs.bool("splitDefault", false)); buildMenu(); applyLayout() }
             M_TERM -> showTerminal(!termVisible); M_DEBUG -> perform(Act.DEBUG); M_ENTRY -> runEntry()
             M_FIND -> perform(Act.FIND); M_REPLACE -> perform(Act.REPLACE); M_GOTO -> perform(Act.GOTO); M_FORMAT -> perform(Act.FORMAT)
             M_FOLD -> editor.cmd("foldAll")
@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun showTerminal(v: Boolean) { termVisible = v; applyLayout() }
     private fun applyLayout() {
         if (!::body.isInitialized) return
-        val split = Prefs.bool("splitDefault", true)
+        val split = Prefs.bool("splitDefault", false) || debugRun
         backBtn.visibility = if (split) View.GONE else View.VISIBLE
         when {
             !termVisible -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
@@ -853,9 +853,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     private fun launchRun(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
         lastRun = { if (!exec.running) launchRun(file, cwd, root, debug, tab) }
+        debugRun = debug
         showTerminal(true); setPanelMode("term"); firstPause = true
         if (Prefs.bool("clearOnRun", true)) terminal.clear()
-        terminal.append("$ python ${file.name}${if (debug) "   [debug mode - tracing enabled, may be slower]" else ""}\n", TerminalView.INFO)
+        if (debug) terminal.append("[debug mode - tracing enabled, may be slower]\n", TerminalView.INFO)
         editor.clearMarks(); editor.setReadOnly(true)
         debugPanel.clear(); debugBar.visibility = if (debug) View.VISIBLE else View.GONE
         runStatus = if (debug) "Debugging…" else "Running…"; buildMenu(); updateStatus()
@@ -863,6 +864,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         exec.start(file, cwd, root, debug, if (debug) allBps() else emptyMap())
     }
     private val runStampMap = HashMap<String, Long>()
+    private var debugRun = false
 
     private fun stopRun() {
         if (!exec.running) { toast("Nothing is running"); return }
@@ -924,6 +926,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         }
         terminal.append("\n$msg\n", if (code == 0) TerminalView.INFO else if (code == -15) "warn" else TerminalView.STDERR)
         runStatus = "Exit code $code"; buildMenu(); updateStatus()
+        if (debugRun) { debugRun = false; applyLayout() }
         // detect files changed on disk while the program ran
         tabs.forEach { t -> val old = runStampMap[t.key]; if (old != null && !t.dirty) { val now = FileIo.stamp(this, t.file, t.uri); if (now != old && now != 0L) { reloadTab(t); toast("${t.name} was modified by the program - reloaded") } } }
         runStampMap.clear(); runAlias = null
