@@ -2,7 +2,7 @@ import { EditorState, Compartment, StateField, StateEffect, RangeSet } from "@co
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection,
   rectangularSelection, crosshairCursor, dropCursor, Decoration, ViewPlugin, GutterMarker, gutter } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, toggleComment, selectAll,
-  deleteSelection, cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown, indentMore, indentLess } from "@codemirror/commands";
+  deleteCharBackward, cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown, indentMore, indentLess } from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap,
   foldAll, unfoldAll, indentUnit, syntaxTree } from "@codemirror/language";
@@ -326,7 +326,7 @@ const cmds = {
   comment: () => toggleComment(view), foldAll: () => foldAll(view), unfoldAll: () => unfoldAll(view),
   toggleBp: () => { const l = view.state.doc.lineAt(view.state.selection.main.head); toggleBpAt(view, l.from); },
   left: () => cursorCharLeft(view), right: () => cursorCharRight(view), up: () => cursorLineUp(view), down: () => cursorLineDown(view),
-  indent: () => indentMore(view), dedent: () => indentLess(view), deleteSel: () => deleteSelection(view),
+  indent: () => indentMore(view), dedent: () => indentLess(view), deleteSel: () => deleteCharBackward(view),
 };
 
 window.PyCode = {
