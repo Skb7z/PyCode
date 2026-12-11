@@ -48,10 +48,17 @@ jobs:
           npm run build
 
       - name: Build debug APK
-        run: >
-          gradle :app:assembleDebug --stacktrace
-          -Ppycode.abis=${{ inputs.abis }}
-          -Ppycode.bundle="${{ inputs.bundle_packages }}"
+        shell: bash
+        run: |
+          set +e
+          gradle :app:assembleDebug --stacktrace \
+            -Ppycode.abis="${{ inputs.abis }}" \
+            -Ppycode.bundle="${{ inputs.bundle_packages }}" > build.log 2>&1
+          code=$?
+          echo "=========== ERROR SUMMARY ==========="
+          grep -nE "^e: |^w: .*error|FAILED|What went wrong|Caused by|error:" -A4 build.log | head -80
+          echo "====================================="
+          exit $code
 
       - uses: actions/upload-artifact@v4
         with:
