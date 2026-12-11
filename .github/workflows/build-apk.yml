@@ -17,6 +17,9 @@ on:
           - arm64-v8a
           - arm64-v8a,x86_64
 
+permissions:
+  contents: write   # needed to publish the APK as a GitHub Release
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -60,8 +63,17 @@ jobs:
           echo "====================================="
           exit $code
 
-      - uses: actions/upload-artifact@v4
+      - name: Rename APK to PyCode.apk
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/PyCode.apk
+          ls -l dist
+
+      # A GitHub Release serves the .apk directly (no zip, unlike workflow artifacts).
+      - name: Publish PyCode.apk as a Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: PyCode-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          tag_name: build-${{ github.run_number }}
+          name: PyCode build ${{ github.run_number }}
+          files: dist/PyCode.apk
+          fail_on_unmatched_files: true
