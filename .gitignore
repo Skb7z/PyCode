@@ -1,0 +1,13 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+node_modules/
+editor-src/package-lock.json
+app/src/main/assets/editor/bundle.js
