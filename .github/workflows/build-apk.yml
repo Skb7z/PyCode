@@ -1,12 +1,11 @@
 name: Build PyCode APK
 
-# MANUAL ONLY: this workflow never runs on push / pull_request / schedule.
-# Start it from GitHub -> Actions -> "Build PyCode APK" -> "Run workflow".
+# MANUAL ONLY: never runs on push / pull_request / schedule.
 on:
   workflow_dispatch:
     inputs:
       bundle_packages:
-        description: "Optional: Python packages to bundle at build time (comma separated, e.g. numpy,pandas). Leave empty for none."
+        description: "Optional: packages to bundle at build time (e.g. numpy,pandas). Leave empty for none."
         required: false
         default: ""
       abis:
@@ -34,18 +33,15 @@ jobs:
         with:
           node-version: "20"
 
-      # Chaquopy needs a build-machine Python with the same major.minor as the app runtime.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - uses: android-actions/setup-android@v3
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Build CodeMirror 6 editor bundle
+      - name: Build CodeMirror editor bundle
         working-directory: editor-src
         run: |
           npm install --no-audit --no-fund
