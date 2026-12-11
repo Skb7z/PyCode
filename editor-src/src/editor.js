@@ -225,7 +225,20 @@ function themeExt(p) {
       ".cm-gutters": { backgroundColor: p.bg, color: p.gutterFg, border: "none" },
       ".cm-activeLineGutter": { backgroundColor: p.lineHl, color: p.fg },
       ".cm-tooltip": { backgroundColor: p.panel || p.lineHl, border: "1px solid " + (p.border || "#30363D"), color: p.fg },
+      ".cm-tooltip.cm-tooltip-autocomplete": { borderRadius: "10px", overflow: "hidden", boxShadow: "0 6px 24px rgba(0,0,0,.55)", minWidth: "240px" },
+      ".cm-tooltip-autocomplete ul li": { display: "flex", alignItems: "center", gap: "28px", padding: "7px 14px !important", lineHeight: "1.3" },
+      ".cm-tooltip-autocomplete ul li + li": { borderTop: "1px solid rgba(139,148,158,.12)" },
       ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: p.selection, color: p.fg },
+      ".cm-completionIcon": { display: "none !important" },
+      ".cm-completionLabel": { fontWeight: "600", color: p.fg },
+      ".cm-completionMatchedText": { textDecoration: "none !important" },
+      ".cm-completionDetail": { marginLeft: "auto !important", paddingLeft: "12px", fontStyle: "normal !important", fontFamily: "system-ui, sans-serif", fontSize: "0.82em", color: p.gutterFg || "#8B949E", whiteSpace: "nowrap" },
+      ".cmo-keyword .cm-completionLabel": { color: p.keyword },
+      ".cmo-function .cm-completionLabel, .cmo-method .cm-completionLabel": { color: p.func },
+      ".cmo-class .cm-completionLabel, .cmo-type .cm-completionLabel": { color: p.cls },
+      ".cmo-constant .cm-completionLabel": { color: p.constant },
+      ".cmo-module .cm-completionLabel": { color: p.string },
+      ".cmo-variable .cm-completionLabel, .cmo-property .cm-completionLabel": { color: p.number },
       ".cm-panels": { backgroundColor: p.panel || p.lineHl, color: p.fg },
       ".cm-panels input, .cm-panels button": { color: p.fg, backgroundColor: p.bg, border: "1px solid " + (p.border || "#30363D") },
       ".cm-searchMatch": { backgroundColor: "#E3B34155" },
@@ -258,7 +271,7 @@ function dynBundle(large) {
   if (cfg.autoBrackets) br.push("(", "[", "{");
   if (cfg.autoQuotes) br.push("'", '"');
   if (br.length) e.push(closeBrackets({ brackets: br }));
-  if (cfg.autocomplete && !large) e.push(autocompletion({ override: [pySource], activateOnTyping: true, maxRenderedOptions: 60 }));
+  if (cfg.autocomplete && !large) e.push(autocompletion({ override: [pySource], activateOnTyping: true, maxRenderedOptions: 60, icons: false, optionClass: (c) => "cmo-" + (c.type || "text") }));
   if (cfg.guides && !large) e.push(guidesFor(cfg.tabSize));
   e.push(EditorState.tabSize.of(cfg.tabSize), indentUnit.of(" ".repeat(cfg.indentWidth)));
   return e;
