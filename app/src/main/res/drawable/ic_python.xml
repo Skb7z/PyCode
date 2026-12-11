@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <!-- blue snake (top-left) -->
+    <path android:fillColor="#3776AB"
+        android:pathData="M58,8 L46,8 Q30,8 30,24 L30,40 L62,40 L62,46 L20,46 Q8,46 8,62 L8,72 Q8,84 20,84 L30,84 L30,70 Q30,58 42,58 L72,58 Q82,58 82,48 L82,24 Q82,8 66,8 Z M44,22 A5,5 0 1 0 44,32 A5,5 0 1 0 44,22 Z" />
+    <!-- yellow snake (bottom-right) -->
+    <path android:fillColor="#FFD43B"
+        android:pathData="M62,112 L74,112 Q90,112 90,96 L90,80 L58,80 L58,74 L100,74 Q112,74 112,58 L112,48 Q112,36 100,36 L90,36 L90,50 Q90,62 78,62 L48,62 Q38,62 38,72 L38,96 Q38,112 54,112 Z M76,98 A5,5 0 1 0 76,88 A5,5 0 1 0 76,98 Z" />
+</vector>
