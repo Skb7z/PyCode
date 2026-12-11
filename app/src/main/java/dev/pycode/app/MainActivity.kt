@@ -15,6 +15,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -139,6 +140,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
         drawer = DrawerLayout(this)
+        drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerStateChanged(st: Int) { if (st != DrawerLayout.STATE_IDLE) dropEditorFocus() }
+            override fun onDrawerOpened(v: View) { dropEditorFocus() }
+        })
         val content = linear(this)
 
         toolbar = MaterialToolbar(this).apply {
@@ -309,28 +314,40 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         return col
     }
 
+    /** Hides the keyboard and the text-selection handle that would otherwise float above the drawer / menus. */
+    private fun dropEditorFocus() {
+        if (!::webView.isInitialized) return
+        webView.clearFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(drawer.windowToken, 0)
+    }
+
     private fun buildDrawerMenu(): View {
-        val col = linear(this).apply { pad(0, 4, 0, 24) }
-        fun section(t: String) = col.addView(label(this, t.uppercase(), 11f, R.color.text_secondary).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.1f; pad(18, 16, 18, 4) })
-        fun item(id: Int, t: String) = col.addView(label(this, t, 15f).apply {
-            pad(18, 12, 18, 12); isClickable = true
-            setBackgroundResource(android.R.drawable.list_selector_background)
+        val col = linear(this).apply { pad(12, 2, 12, 24) }
+        val accent = color(R.color.accent)
+        fun section(t: String) = col.addView(label(this, t.uppercase(), 12f, R.color.accent).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.12f; pad(6, 16, 6, 6) })
+        fun box(id: Int, icon: Int, t: String): View = linear(this).apply {
+            pad(14, 14, 14, 14); minimumHeight = dp(88); isClickable = true
+            val bg = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color(R.color.bg_editor)); setStroke(dp(1), color(R.color.border)) }
+            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3335D6A0), bg, null)
+            addView(ImageView(context).apply { setImageResource(icon); setColorFilter(accent) }, lp(dp(26), dp(26)))
+            addView(label(context, t, 14f).apply { setTypeface(typeface, Typeface.BOLD); pad(0, 10, 0, 0); maxLines = 2 }, lp(MATCH, WRAP))
             setOnClickListener { drawer.closeDrawers(); onMenu(id) }
-        }, lp(MATCH, WRAP))
-        section("File")
-        item(M_OPEN, "Open File"); item(M_PROJECT, "Open Project"); item(M_RECENT, "Recent Files")
-        item(M_SAVE, "Save"); item(M_SAVEAS, "Save As…"); item(M_EXPORT_FILE, "Export current file")
+        }
+        fun grid(vararg items: Triple<Int, Int, String>) = items.toList().chunked(2).forEach { pair ->
+            val row = linear(this, false)
+            pair.forEachIndexed { i, (id, ic, t) -> row.addView(box(id, ic, t), lp(0, WRAP, 1f).apply { setMargins(dp(if (i == 0) 0 else 5), dp(5), dp(if (i == 0 && pair.size == 2) 5 else 0), dp(5)) }) }
+            if (pair.size == 1) row.addView(View(this), lp(0, 1, 1f))
+            col.addView(row, lp(MATCH, WRAP))
+        }
+        section("Files")
+        grid(Triple(M_OPEN, R.drawable.ic_m_file, "Open File"), Triple(M_PROJECT, R.drawable.ic_folder, "Open Project"),
+            Triple(M_RECENT, R.drawable.ic_m_recent, "Recent Files"), Triple(M_SAVE, R.drawable.ic_save, "Save"), Triple(M_SAVEAS, R.drawable.ic_m_saveas, "Save As"))
         section("Run")
-        item(M_ENTRY, "Run project entry point"); item(M_DEBUG, "Run with Debugging"); item(M_TERM, "Terminal")
-        col.addView(linear(this, false).apply {
-            gravity = Gravity.CENTER_VERTICAL; pad(18, 6, 18, 6)
-            addView(label(context, "Split View (editor + terminal)", 15f), lp(0, WRAP, 1f))
-            addView(Switch(context).apply { isChecked = Prefs.bool("splitDefault", false); setOnCheckedChangeListener { _, on -> Prefs.set("splitDefault", on); applyLayout() } })
-        }, lp(MATCH, WRAP))
+        grid(Triple(M_ENTRY, R.drawable.ic_play, "Run Project"), Triple(M_DEBUG, R.drawable.ic_m_bug, "Debug"), Triple(M_TERM, R.drawable.ic_terminal, "Output"))
         section("Edit")
-        item(M_REPLACE, "Replace"); item(M_FOLD, "Fold all / unfold all"); item(M_FORMAT, "Format Code"); item(M_PALETTE, "Command Palette")
+        grid(Triple(M_REPLACE, R.drawable.ic_m_replace, "Replace"), Triple(M_FORMAT, R.drawable.ic_m_format, "Format Code"))
         section("App")
-        item(M_PKGS, "Package Manager"); item(M_SHORTCUTS, "Keyboard shortcuts"); item(M_SETTINGS, "Settings")
+        grid(Triple(M_PKGS, R.drawable.ic_m_pkg, "Packages"), Triple(M_SHORTCUTS, R.drawable.ic_m_keys, "Shortcuts"), Triple(M_SETTINGS, R.drawable.ic_m_settings, "Settings"))
         return ScrollView(this).apply { addView(col) }
     }
 
@@ -366,7 +383,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     private fun perform(a: Act): Boolean {
         when (a) {
-            Act.RUN, Act.RUN_F5 -> if (exec.running) toast("Already running - stop it first") else runCurrent(false)
+            Act.RUN -> if (exec.running) toast("Already running - stop it first") else runCurrent(false)
             Act.DEBUG -> if (exec.running) toast("Already running - stop it first") else runCurrent(true)
             Act.SAVE -> current?.let { saveTab(it, manual = true) } ?: toast("No file open")
             Act.SAVE_AS -> current?.let { saveAs(it) }

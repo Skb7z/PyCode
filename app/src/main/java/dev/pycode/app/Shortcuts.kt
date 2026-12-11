@@ -5,8 +5,8 @@ import dev.pycode.app.data.Prefs
 
 /** Every user-visible action that can have a keyboard shortcut. */
 enum class Act(val id: String, val title: String, val def: String) {
-    RUN("run", "Run Python file", "Ctrl+R"), RUN_F5("run_f5", "Run Python file (F5)", "F5"),
-    DEBUG("debug", "Run with Debugging", "Ctrl+Shift+R"),
+    RUN("run", "Run", "F5"),
+    DEBUG("debug", "Run with Debugging", "Ctrl+F5"),
     SAVE("save", "Save", "Ctrl+S"), SAVE_AS("save_as", "Save As", "Ctrl+Shift+S"),
     NEW("new_file", "New File", "Ctrl+N"), OPEN("open_file", "Open File", "Ctrl+O"),
     CLOSE_TAB("close_tab", "Close Tab", "Ctrl+W"), REOPEN("reopen_tab", "Reopen Closed Tab", "Ctrl+Shift+T"),
@@ -16,7 +16,7 @@ enum class Act(val id: String, val title: String, val def: String) {
     COMMENT("toggle_comment", "Toggle Comment", "Ctrl+Slash"),
     FONT_INC("font_inc", "Increase Font", "Ctrl+Plus"), FONT_DEC("font_dec", "Decrease Font", "Ctrl+Minus"),
     PALETTE("palette", "Command Palette", "Ctrl+Shift+P"), BREAKPOINT("toggle_bp", "Toggle Breakpoint", "F9"),
-    CLOSE_POPUP("close_popup", "Close Popup / Panel", "Esc"), FORMAT("format", "Format Code", "Ctrl+Alt+L");
+    CLOSE_POPUP("close_popup", "Close popup / panel (fixed)", "Esc"), FORMAT("format", "Format Code", "Ctrl+Alt+L");
 
     companion object { fun byId(id: String) = values().firstOrNull { it.id == id } }
 }

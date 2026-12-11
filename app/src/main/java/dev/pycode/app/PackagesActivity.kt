@@ -99,12 +99,11 @@ class PackagesActivity : AppCompatActivity() {
         runOnUiThread { installed.clear(); installed.putAll(m); if (tab == "all") rows.keys.forEach { bind(it) } else if (tab == "installed") render() }
     }.start()
 
-    private fun avatar(name: String): TextView {
-        val palette = intArrayOf(0xFF4D8DF7.toInt(), 0xFF9B7BFF.toInt(), 0xFFFF6B6B.toInt(), 0xFFFFB347.toInt(), 0xFF35D6A0.toInt(), 0xFF2FB8E6.toInt(), 0xFFFF7AC6.toInt())
-        val c = palette[Math.abs(name.hashCode()) % palette.size]
-        return TextView(this).apply {
-            text = name.first().uppercase(); textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(c); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((c and 0x00FFFFFF) or 0x33000000) }
+    private fun pkgIcon(name: String): View {
+        val id = resources.getIdentifier("ic_pkg_" + norm(name).replace('-', '_'), "drawable", packageName).let { if (it == 0) R.drawable.ic_pkg_default else it }
+        return ImageView(this).apply {
+            setImageResource(id); scaleType = ImageView.ScaleType.FIT_CENTER; pad(11, 11, 11, 11)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#161B22")); setStroke(dp(1), color(R.color.border)) }
         }
     }
 
@@ -120,7 +119,7 @@ class PackagesActivity : AppCompatActivity() {
     private fun card(name: String, summary: String, sub: String, onTap: () -> Unit): Pair<View, RowViews> {
         val wrap = linear(this)
         val row = linear(this, false).apply { pad(16, 12, 16, 12); gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onTap() } }
-        row.addView(avatar(name), lp(dp(50), dp(50)))
+        row.addView(pkgIcon(name), lp(dp(50), dp(50)))
         val col = linear(this).apply { pad(14, 0, 10, 0) }
         col.addView(label(this, name, 16f).apply { setTypeface(typeface, Typeface.BOLD) })
         if (summary.isNotEmpty()) col.addView(label(this, summary, 13f, R.color.text_secondary).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })

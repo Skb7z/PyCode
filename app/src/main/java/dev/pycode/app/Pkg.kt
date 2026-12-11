@@ -32,9 +32,11 @@ object Pkg {
     /** Curated browse list. Availability is NOT assumed: each entry is checked live via info(). */
     val catalog = listOf(
         "numpy" to "Scientific computing", "pandas" to "Data analysis", "requests" to "HTTP for humans",
-        "matplotlib" to "Plotting and visualization", "opencv-python" to "Computer vision (OpenCV)", "scipy" to "Scientific algorithms",
-        "scikit-learn" to "Machine learning", "pillow" to "Imaging library", "tensorflow" to "Machine learning (needs Android wheels)",
-        "beautifulsoup4" to "HTML/XML parsing", "pyyaml" to "YAML parser", "sympy" to "Symbolic math", "flask" to "Web micro-framework",
-        "rich" to "Rich terminal text", "click" to "CLI toolkit", "nltk" to "Natural language toolkit",
+        "matplotlib" to "Plotting and visualization", "pillow" to "Imaging library", "beautifulsoup4" to "HTML/XML parsing",
+        "pyyaml" to "YAML parser", "sympy" to "Symbolic math", "flask" to "Web micro-framework", "rich" to "Rich terminal text",
+        "click" to "CLI toolkit", "nltk" to "Natural language toolkit", "tqdm" to "Progress bars", "jinja2" to "Templating engine",
+        "tabulate" to "Pretty tables",
+        // native packages: only shown as installable when an Android build exists for this Python version
+        "opencv-python" to "Computer vision (OpenCV)", "scipy" to "Scientific algorithms", "scikit-learn" to "Machine learning",
     )
 }
