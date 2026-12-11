@@ -30,7 +30,7 @@ class PrivacyActivity : AppCompatActivity() {
         body("PyCode is an offline Python editor and runner. Your code, projects and program output are stored only on your device. We do not collect, track, analyse, sell or upload any of it. There are no accounts, no ads and no analytics.")
 
         head("2. Permissions the app uses")
-        body("Internet (INTERNET): the only permission PyCode requests. It is used when you choose to install a Python package from the Package Manager, and when a Python program that you run connects to the internet itself. PyCode never uses it in the background.")
+        body("Internet (INTERNET): the only permission PyCode requests. It is used when you open the Package Manager (to show package versions and sizes), when you install a package, and when a Python program that you run connects to the internet itself. PyCode never uses it in the background.")
         body("\nStorage / files: PyCode does NOT request any storage, photos, contacts, camera, microphone, location or notification permission.")
 
         head("3. How files are handled")

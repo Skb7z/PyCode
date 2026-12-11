@@ -32,9 +32,6 @@ class Workspace(val ctx: Context) {
         while (project(name).exists()) name = safeName(raw) + "_" + i++
         val d = project(name).apply { mkdirs() }
         File(d, "main.py").writeText("def main():\n    print(\"Hello from PyCode!\")\n\n\nif __name__ == \"__main__\":\n    main()\n")
-        File(d, "README.md").writeText("# $name\n\nA PyCode project.\n")
-        File(d, "requirements.txt").writeText("")
-        File(d, "assets").mkdirs(); File(d, "modules").mkdirs()
         val now = System.currentTimeMillis()
         db.projects().put(ProjectMeta(name, "main.py", now, now))
         return d

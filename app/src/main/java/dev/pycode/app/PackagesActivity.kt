@@ -1,61 +1,230 @@
 package dev.pycode.app
 
 import android.app.AlertDialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 class PackagesActivity : AppCompatActivity() {
+    private class RowViews(val sub: TextView, val btn: TextView)
+
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
+    private val tabViews = HashMap<String, Pair<TextView, View>>()
     private var tab = "all"
     private val updates = ArrayList<JSONObject>()
     private val infoCache = HashMap<String, JSONObject>()
+    private val failed = HashSet<String>()
+    private val pending = HashSet<String>()
+    private val installed = HashMap<String, String>()      // normalized name -> installed version
+    private val rows = HashMap<String, RowViews>()
+    private val extra = ArrayList<String>()                // names typed in the search box that are not in the catalog
+    private val pool = Executors.newFixedThreadPool(3)
+
+    private fun norm(n: String) = n.lowercase().replace('_', '-').replace('.', '-')
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s); title = "Python Packages"
-        val root = linear(this)
-        search = EditText(this).apply { hint = "Search PyPI by exact package name…"; setSingleLine(); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            setOnEditorActionListener { _, _, _ -> doSearch(); true } }
-        root.addView(search, lp(MATCH, WRAP))
-        val tabs = linear(this, false)
-        for ((k, t) in listOf("all" to "All", "installed" to "Installed", "updates" to "Updates"))
-            tabs.addView(Button(this).apply { text = t; setOnClickListener { tab = k; if (k == "updates") checkUpdates() else render() } }, lp(0, WRAP, 1f))
-        root.addView(tabs, lp(MATCH, WRAP))
-        list = linear(this); root.addView(ScrollView(this).apply { addView(list) }, lp(MATCH, 0, 1f))
-        root.addView(label(this, "Compatible with: ${Pkg.abi}. Only wheels that really work on this device are installed; each install is import-tested.", 11f, R.color.text_secondary).apply { pad(10, 6, 10, 6) })
-        setContentView(root); render()
+        val root = linear(this).apply { setBackgroundColor(color(R.color.bg_main)) }
+
+        // top bar
+        val bar = linear(this, false).apply { gravity = Gravity.CENTER_VERTICAL; pad(4, 0, 16, 0) }
+        bar.addView(TextView(this).apply { text = "←"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(color(R.color.text)); isClickable = true; setOnClickListener { finish() } }, lp(dp(52), dp(52)))
+        bar.addView(label(this, "Python Packages", 19f).apply { setTypeface(typeface, Typeface.BOLD) }, lp(0, WRAP, 1f))
+        root.addView(bar, lp(MATCH, dp(52)))
+
+        // search box
+        search = EditText(this).apply {
+            hint = "Search packages…"; setHintTextColor(color(R.color.text_secondary)); setTextColor(color(R.color.text)); textSize = 15f
+            setSingleLine(); imeOptions = EditorInfo.IME_ACTION_SEARCH; pad(16, 12, 16, 12)
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0); compoundDrawablePadding = dp(10)
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color(R.color.bg_secondary)); setStroke(dp(1), color(R.color.border)) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun afterTextChanged(e: Editable?) { if (tab != "updates") render() }
+            })
+            setOnEditorActionListener { _, _, _ -> addFromSearch(); true }
+        }
+        root.addView(search, lp(MATCH, WRAP).apply { setMargins(dp(16), dp(6), dp(16), dp(8)) })
+
+        // tabs
+        val tabRow = linear(this, false)
+        for ((k, t) in listOf("all" to "All", "installed" to "Installed", "updates" to "Updates")) {
+            val tv = label(this, t, 15f).apply { gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); pad(0, 12, 0, 12) }
+            val ind = View(this)
+            tabViews[k] = tv to ind
+            tabRow.addView(linear(this).apply { addView(tv, lp(MATCH, WRAP)); addView(ind, lp(MATCH, dp(2))); setOnClickListener { setTab(k) } }, lp(0, WRAP, 1f))
+        }
+        root.addView(tabRow, lp(MATCH, WRAP))
+        root.addView(View(this).apply { setBackgroundColor(color(R.color.border)) }, lp(MATCH, 1))
+
+        list = linear(this).apply { pad(0, 4, 0, 12) }
+        root.addView(ScrollView(this).apply { addView(list) }, lp(MATCH, 0, 1f))
+
+        // footer
+        root.addView(label(this, "ⓘ   Compatible with Android (${Pkg.abi}). Every install is import-tested.", 12f, R.color.text_secondary).apply {
+            pad(16, 12, 16, 12)
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color(R.color.bg_secondary)) }
+        }, lp(MATCH, WRAP).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
+
+        setContentView(root)
+        styleTabs(); refreshInstalled(); render()
     }
 
-    private fun row(name: String, sub: String, btn: String?, onBtn: (() -> Unit)?, onTap: () -> Unit): LinearLayout = linear(this, false).apply {
-        pad(14, 10, 14, 10); gravity = android.view.Gravity.CENTER_VERTICAL; setOnClickListener { onTap() }
-        val c = linear(context); c.addView(label(context, name, 16f)); c.addView(label(context, sub, 12f, R.color.text_secondary)); addView(c, lp(0, WRAP, 1f))
-        if (btn != null) addView(Button(context).apply { text = btn; setOnClickListener { onBtn?.invoke() } })
+    override fun onDestroy() { pool.shutdownNow(); super.onDestroy() }
+
+    // ----------------------------------------------------------------------------------------- helpers
+    private fun styleTabs() = tabViews.forEach { (k, v) ->
+        v.first.setTextColor(color(if (k == tab) R.color.accent else R.color.text_secondary))
+        v.second.setBackgroundColor(if (k == tab) color(R.color.accent) else Color.TRANSPARENT)
     }
 
-    private fun render() {
-        list.removeAllViews()
-        when (tab) {
-            "installed" -> Thread {
-                val inst = Pkg.installed()
-                runOnUiThread { list.removeAllViews(); for (i in 0 until inst.length()) { val o = inst.getJSONObject(i); val n = o.getString("name")
-                    list.addView(row(n, "v${o.getString("version")} • ${if (o.getBoolean("user")) "installed by you" else "bundled with app"}", if (o.getBoolean("user")) "Uninstall" else null,
-                        { Dialogs.confirm(this, "Uninstall $n?", "", "Uninstall") { Thread { val r = Pkg.uninstall(n); runOnUiThread { toast(r.getString("message")); render() } }.start() } }) { details(n) }) } }
-            }.start()
-            "updates" -> { if (updates.isEmpty()) list.addView(label(this, "No updates found (tap Updates to check again).", 13f, R.color.text_secondary).apply { pad(14, 14, 14, 14) })
-                updates.forEach { u -> list.addView(row(u.getString("name"), "${u.getString("installed")} → ${u.getString("latest")}", "Update", { install(u.getString("name")) }) { details(u.getString("name")) }) } }
-            else -> Pkg.catalog.forEach { (n, d) -> list.addView(row(n, d, "Check", { details(n) }) { details(n) }) }
+    private fun setTab(k: String) { tab = k; styleTabs(); if (k == "updates") checkUpdates() else render() }
+
+    private fun refreshInstalled() = Thread {
+        val m = HashMap<String, String>()
+        try { val a = Pkg.installed(); for (i in 0 until a.length()) { val o = a.getJSONObject(i); m[norm(o.getString("name"))] = o.getString("version") } } catch (_: Throwable) {}
+        runOnUiThread { installed.clear(); installed.putAll(m); if (tab == "all") rows.keys.forEach { bind(it) } else if (tab == "installed") render() }
+    }.start()
+
+    private fun avatar(name: String): TextView {
+        val palette = intArrayOf(0xFF4D8DF7.toInt(), 0xFF9B7BFF.toInt(), 0xFFFF6B6B.toInt(), 0xFFFFB347.toInt(), 0xFF35D6A0.toInt(), 0xFF2FB8E6.toInt(), 0xFFFF7AC6.toInt())
+        val c = palette[Math.abs(name.hashCode()) % palette.size]
+        return TextView(this).apply {
+            text = name.first().uppercase(); textSize = 20f; setTypeface(typeface, Typeface.BOLD); setTextColor(c); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((c and 0x00FFFFFF) or 0x33000000) }
         }
     }
 
-    private fun checkUpdates() { tab = "updates"; updates.clear(); Dialogs.runWithLog(this, "Checking for updates (network)", { cb ->
-        val a = Pkg.updates(cb); for (i in 0 until a.length()) updates.add(a.getJSONObject(i)); "${updates.size} update(s) available" }) { render() } }
-
-    private fun doSearch() {
-        val q = search.text.toString().trim(); if (q.isEmpty()) return
-        details(q)
+    private fun pill(tv: TextView, text: String, fg: Int, filled: Boolean, onClick: (() -> Unit)?) {
+        tv.text = text; tv.setTextColor(fg)
+        tv.background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(if (filled) (fg and 0x00FFFFFF) or 0x26000000 else Color.TRANSPARENT); setStroke(dp(1), fg) }
+        tv.alpha = if (onClick != null) 1f else 0.6f
+        tv.isClickable = onClick != null
+        tv.setOnClickListener(if (onClick != null) View.OnClickListener { onClick() } else null)
     }
+
+    /** One package card: avatar, name, description, version/size line and an action pill. */
+    private fun card(name: String, summary: String, sub: String, onTap: () -> Unit): Pair<View, RowViews> {
+        val wrap = linear(this)
+        val row = linear(this, false).apply { pad(16, 12, 16, 12); gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onTap() } }
+        row.addView(avatar(name), lp(dp(50), dp(50)))
+        val col = linear(this).apply { pad(14, 0, 10, 0) }
+        col.addView(label(this, name, 16f).apply { setTypeface(typeface, Typeface.BOLD) })
+        if (summary.isNotEmpty()) col.addView(label(this, summary, 13f, R.color.text_secondary).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        val subTv = label(this, sub, 12f, R.color.text_secondary).apply { pad(0, 2, 0, 0) }
+        col.addView(subTv)
+        row.addView(col, lp(0, WRAP, 1f))
+        val btn = TextView(this).apply { textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER; pad(16, 8, 16, 8); minWidth = dp(84) }
+        row.addView(btn, lp(WRAP, WRAP))
+        wrap.addView(row); wrap.addView(View(this).apply { setBackgroundColor((color(R.color.border) and 0x00FFFFFF) or 0x66000000) }, lp(MATCH, 1).apply { leftMargin = dp(80) })
+        return wrap to RowViews(subTv, btn)
+    }
+
+    // ----------------------------------------------------------------------------------------- rendering
+    private fun render() {
+        list.removeAllViews(); rows.clear()
+        val q = search.text.toString().trim().lowercase()
+        when (tab) {
+            "installed" -> renderInstalled(q)
+            "updates" -> renderUpdates()
+            else -> {
+                val items = Pkg.catalog + extra.filter { e -> Pkg.catalog.none { it.first == e } }.map { it to "Package from PyPI" }
+                val shown = items.filter { q.isEmpty() || it.first.lowercase().contains(q) || it.second.lowercase().contains(q) }
+                if (shown.isEmpty()) list.addView(label(this, "No package matches “$q”.\nPress search on the keyboard to look it up on PyPI.", 13f, R.color.text_secondary).apply { pad(20, 24, 20, 24) })
+                shown.forEach { (n, d) ->
+                    val (v, rv) = card(n, d, "") { details(n) }
+                    rows[n] = rv; list.addView(v); bind(n); load(n)
+                }
+            }
+        }
+    }
+
+    private fun renderInstalled(q: String) = Thread {
+        val inst = try { Pkg.installed() } catch (_: Throwable) { org.json.JSONArray() }
+        runOnUiThread {
+            if (tab != "installed") return@runOnUiThread
+            list.removeAllViews()
+            var n = 0
+            for (i in 0 until inst.length()) {
+                val o = inst.getJSONObject(i); val name = o.getString("name"); val user = o.getBoolean("user")
+                if (q.isNotEmpty() && !name.lowercase().contains(q)) continue
+                n++
+                val (v, rv) = card(name, "", "v${o.getString("version")} • ${if (user) "installed by you" else "bundled with the app"}") { details(name) }
+                if (user) pill(rv.btn, "Uninstall", color(R.color.error), false) {
+                    Dialogs.confirm(this, "Uninstall $name?", "", "Uninstall") { Thread { val r = Pkg.uninstall(name); runOnUiThread { toast(r.getString("message")); refreshInstalled(); render() } }.start() }
+                } else pill(rv.btn, "✓ Bundled", color(R.color.text_secondary), false, null)
+                list.addView(v)
+            }
+            if (n == 0) list.addView(label(this, "Nothing installed yet.", 13f, R.color.text_secondary).apply { pad(20, 24, 20, 24) })
+        }
+    }.start()
+
+    private fun renderUpdates() {
+        if (updates.isEmpty()) list.addView(label(this, "No updates found.\nTap the Updates tab again to check (uses the network).", 13f, R.color.text_secondary).apply { pad(20, 24, 20, 24) })
+        updates.forEach { u ->
+            val name = u.getString("name")
+            val (v, rv) = card(name, "", "v${u.getString("installed")}  →  v${u.getString("latest")}") { details(name) }
+            pill(rv.btn, "Update", color(R.color.accent), true) { install(name) }
+            list.addView(v)
+        }
+    }
+
+    /** Fills in the version/size line and the button of one catalog row from what we know so far. */
+    private fun bind(name: String) {
+        val rv = rows[name] ?: return
+        val info = infoCache[name]; val inst = installed[norm(name)]
+        val accent = color(R.color.accent); val grey = color(R.color.text_secondary)
+        val compat = info?.getString("compat") ?: ""
+        rv.sub.text = when {
+            inst != null -> "v$inst • installed"
+            info == null -> if (name in failed) "Could not check (offline?) • tap Retry" else "Checking…"
+            !info.getBoolean("exists") -> "Not found on PyPI"
+            compat == "none" -> "Not available for this device"
+            else -> "v${info.getString("version")}" + (if (info.getLong("size") > 0) " • ${fmtBytes(info.getLong("size"))}" else "")
+        }
+        when {
+            inst != null -> pill(rv.btn, "✓ Installed", accent, true) { details(name) }
+            info == null && name in failed -> pill(rv.btn, "Retry", grey, false) { failed.remove(name); bind(name); load(name) }
+            info == null -> pill(rv.btn, "…", grey, false, null)
+            !info.getBoolean("exists") || compat == "none" -> pill(rv.btn, "Unavailable", grey, false, null)
+            else -> pill(rv.btn, "Install", accent, false) { install(name) }
+        }
+    }
+
+    private fun load(name: String) {
+        if (name in infoCache || name in pending) return
+        pending.add(name)
+        pool.execute {
+            val r = try { Pkg.info(name) } catch (_: Throwable) { null }
+            runOnUiThread {
+                pending.remove(name)
+                if (r != null) infoCache[name] = r else failed.add(name)
+                bind(name)
+            }
+        }
+    }
+
+    private fun addFromSearch() {
+        val q = search.text.toString().trim(); if (q.isEmpty()) return
+        if (Pkg.catalog.none { it.first.equals(q, true) } && extra.none { it.equals(q, true) }) extra.add(q)
+        tab = "all"; styleTabs(); search.setText(q); render()
+    }
+
+    private fun checkUpdates() { updates.clear(); Dialogs.runWithLog(this, "Checking for updates (network)", { cb ->
+        val a = Pkg.updates(cb); for (i in 0 until a.length()) updates.add(a.getJSONObject(i)); "${updates.size} update(s) available" }) { render() } }
 
     private fun details(name: String) {
         toast("Checking $name…")
@@ -73,13 +242,14 @@ class PackagesActivity : AppCompatActivity() {
                 val b = AlertDialog.Builder(this).setTitle(i.getString("name")).setMessage(sb.toString()).setNegativeButton("Close", null)
                 if (compat != "none") b.setPositiveButton(if (i.getString("installed").isNotEmpty()) "Reinstall / update" else "Install") { _, _ -> install(name) }
                 b.show()
+                if (tab == "all") bind(name)
             }
         }.start()
     }
 
     private fun install(name: String) = Dialogs.runWithLog(this, "Installing $name", { cb ->
         val r = Pkg.install(name, cb); (if (r.getBoolean("ok")) "SUCCESS: " else "FAILED: ") + r.getString("message")
-    }) { render() }
+    }) { refreshInstalled() }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 }

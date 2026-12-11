@@ -13,6 +13,8 @@ import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
+import android.graphics.Color
+import android.graphics.Typeface
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +44,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         const val M_NEW = 1; const val M_OPEN = 2; const val M_PROJECT = 3; const val M_RUN = 4; const val M_SAVE = 5; const val M_SAVEAS = 6
         const val M_SPLIT = 7; const val M_TERM = 8; const val M_DEBUG = 9; const val M_FIND = 10; const val M_REPLACE = 11; const val M_GOTO = 12
         const val M_FORMAT = 13; const val M_PALETTE = 14; const val M_PKGS = 15; const val M_SETTINGS = 16; const val M_RECENT = 17
-        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21
+        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23
     }
 
     private lateinit var ws: Workspace
@@ -262,11 +264,29 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         val col = linear(this).apply { setBackgroundColor(color(R.color.bg_secondary)); isClickable = true }
         projectTitle = label(this, "", 17f, R.color.accent).apply { pad(14, 14, 14, 6); setOnClickListener { projectMenu() } }
         col.addView(projectTitle)
+        val files = linear(this)
+        val menuPane = buildDrawerMenu().apply { visibility = View.GONE }
+        val tabRow = linear(this, false)
+        val tabViews = HashMap<String, Pair<TextView, View>>()
+        fun showTab(k: String) {
+            files.visibility = if (k == "files") View.VISIBLE else View.GONE
+            menuPane.visibility = if (k == "menu") View.VISIBLE else View.GONE
+            tabViews.forEach { (n, v) -> v.first.setTextColor(color(if (n == k) R.color.accent else R.color.text_secondary)); v.second.setBackgroundColor(if (n == k) color(R.color.accent) else Color.TRANSPARENT) }
+        }
+        for ((k, t) in listOf("files" to "Files", "menu" to "Menu")) {
+            val tv = label(this, t, 15f).apply { gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); pad(0, 11, 0, 11) }
+            val bar = View(this)
+            tabViews[k] = tv to bar
+            tabRow.addView(linear(this).apply { addView(tv, lp(MATCH, WRAP)); addView(bar, lp(MATCH, dp(2))); setOnClickListener { showTab(k) } }, lp(0, WRAP, 1f))
+        }
+        col.addView(tabRow, lp(MATCH, WRAP))
+        col.addView(View(this).apply { setBackgroundColor(color(R.color.border)) }, lp(MATCH, 1))
+        showTab("files")
         val actions = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val row = linear(this, false)
         row.addView(chip("+ File") { newFileIn(ws.project(curProject)) }); row.addView(chip("+ Folder") { newFolderIn(ws.project(curProject)) })
         row.addView(chip("Search") { searchProjectDialog() }); row.addView(chip("Project ▾") { projectMenu() })
-        actions.addView(row); col.addView(actions)
+        actions.addView(row); files.addView(actions)
         explorerList = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = object : RecyclerView.Adapter<TerminalView.VH>() {
@@ -284,8 +304,34 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                 }
             }
         }
-        col.addView(explorerList, lp(MATCH, 0, 1f))
+        files.addView(explorerList, lp(MATCH, 0, 1f))
+        col.addView(files, lp(MATCH, 0, 1f)); col.addView(menuPane, lp(MATCH, 0, 1f))
         return col
+    }
+
+    private fun buildDrawerMenu(): View {
+        val col = linear(this).apply { pad(0, 4, 0, 24) }
+        fun section(t: String) = col.addView(label(this, t.uppercase(), 11f, R.color.text_secondary).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.1f; pad(18, 16, 18, 4) })
+        fun item(id: Int, t: String) = col.addView(label(this, t, 15f).apply {
+            pad(18, 12, 18, 12); isClickable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener { drawer.closeDrawers(); onMenu(id) }
+        }, lp(MATCH, WRAP))
+        section("File")
+        item(M_OPEN, "Open File"); item(M_PROJECT, "Open Project"); item(M_RECENT, "Recent Files")
+        item(M_SAVE, "Save"); item(M_SAVEAS, "Save As…"); item(M_EXPORT_FILE, "Export current file")
+        section("Run")
+        item(M_ENTRY, "Run project entry point"); item(M_DEBUG, "Run with Debugging"); item(M_TERM, "Terminal")
+        col.addView(linear(this, false).apply {
+            gravity = Gravity.CENTER_VERTICAL; pad(18, 6, 18, 6)
+            addView(label(context, "Split View (editor + terminal)", 15f), lp(0, WRAP, 1f))
+            addView(Switch(context).apply { isChecked = Prefs.bool("splitDefault", false); setOnCheckedChangeListener { _, on -> Prefs.set("splitDefault", on); applyLayout() } })
+        }, lp(MATCH, WRAP))
+        section("Edit")
+        item(M_REPLACE, "Replace"); item(M_FOLD, "Fold all / unfold all"); item(M_FORMAT, "Format Code"); item(M_PALETTE, "Command Palette")
+        section("App")
+        item(M_PKGS, "Package Manager"); item(M_SHORTCUTS, "Keyboard shortcuts"); item(M_SETTINGS, "Settings")
+        return ScrollView(this).apply { addView(col) }
     }
 
     // ------------------------------------------------------------------------------------------ menu / actions
@@ -294,14 +340,11 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         fun add(id: Int, t: String, icon: Int? = null, show: Int = MenuItem.SHOW_AS_ACTION_NEVER): MenuItem =
             m.add(0, id, id, t).also { if (icon != null) it.setIcon(icon); it.setShowAsAction(show) }
         add(M_RUN, if (exec.running) "Stop" else "Run", if (exec.running) R.drawable.ic_stop else R.drawable.ic_play, MenuItem.SHOW_AS_ACTION_ALWAYS)
-        add(M_SAVE, "Save", R.drawable.ic_save, MenuItem.SHOW_AS_ACTION_IF_ROOM)
         add(M_NEW, "New File", R.drawable.ic_add, MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        add(M_OPEN, "Open File"); add(M_PROJECT, "Open Project"); add(M_RECENT, "Recent Files"); add(M_SAVEAS, "Save As…")
-        add(M_SPLIT, "Split View (editor + terminal)").apply { isCheckable = true; isChecked = Prefs.bool("splitDefault", false) }
-        add(M_TERM, "Terminal"); add(M_DEBUG, "Run with Debugging"); add(M_ENTRY, "Run project entry point")
-        add(M_FIND, "Find"); add(M_REPLACE, "Replace"); add(M_GOTO, "Go to Line"); add(M_FOLD, "Fold all / unfold all"); add(M_FORMAT, "Format Code")
-        add(M_EXPORT_FILE, "Export current file"); add(M_PALETTE, "Command Palette"); add(M_PKGS, "Package Manager")
-        add(M_SHORTCUTS, "Keyboard shortcuts"); add(M_SETTINGS, "Settings")
+        add(M_UNDO, "Undo", R.drawable.ic_undo); add(M_REDO, "Redo", R.drawable.ic_redo)
+        add(M_FIND, "Search", R.drawable.ic_search); add(M_GOTO, "Go to line", R.drawable.ic_goto)
+        // show the icons next to the overflow items
+        (m as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
     }
 
     private fun onMenu(id: Int): Boolean {
@@ -312,7 +355,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_SPLIT -> { Prefs.set("splitDefault", !Prefs.bool("splitDefault", false)); buildMenu(); applyLayout() }
             M_TERM -> showTerminal(!termVisible); M_DEBUG -> perform(Act.DEBUG); M_ENTRY -> runEntry()
             M_FIND -> perform(Act.FIND); M_REPLACE -> perform(Act.REPLACE); M_GOTO -> perform(Act.GOTO); M_FORMAT -> perform(Act.FORMAT)
-            M_FOLD -> editor.cmd("foldAll")
+            M_FOLD -> editor.cmd("foldAll"); M_UNDO -> perform(Act.UNDO); M_REDO -> perform(Act.REDO)
             M_EXPORT_FILE -> exportCurrent(); M_PALETTE -> perform(Act.PALETTE)
             M_PKGS -> startActivity(Intent(this, PackagesActivity::class.java))
             M_SHORTCUTS -> startActivity(Intent(this, ShortcutsActivity::class.java))
