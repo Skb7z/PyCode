@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import urllib.error
 import urllib.request
 import zipfile
@@ -22,6 +23,9 @@ from urllib.parse import urljoin
 PYPI = "https://pypi.org/pypi/"
 CHAQUO = "https://chaquo.com/pypi-13.1/"  # Chaquopy's wheel index (Python 3.13 / Android); change if Chaquopy moves it
 _cfg = {"dir": None, "abi": "arm64_v8a", "api": 24}
+# Several installs may run at once (downloads in parallel); extraction + import-test are serialised by this lock.
+_lock = threading.RLock()
+_active = [0]
 
 
 def init(user_dir, abi, api):
@@ -224,7 +228,8 @@ def _download(f, cb):
     dest = os.path.join(cache, f["filename"])
     cb.log("Downloading %s (%s)" % (f["filename"], f["src"]))
     h = hashlib.sha256()
-    with _get(f["url"], 60) as r, open(dest + ".part", "wb") as o:
+    part = "%s.%d.part" % (dest, threading.get_ident())
+    with _get(f["url"], 60) as r, open(part, "wb") as o:
         total = int(r.headers.get("Content-Length") or 0)
         got = 0
         while True:
@@ -237,9 +242,9 @@ def _download(f, cb):
             if total:
                 cb.progress(min(99, int(got * 100 / total)))
     if f.get("sha256") and h.hexdigest() != f["sha256"]:
-        os.remove(dest + ".part")
+        os.remove(part)
         raise RuntimeError("Checksum mismatch for " + f["filename"])
-    os.replace(dest + ".part", dest)
+    os.replace(part, dest)
     return dest
 
 
@@ -367,6 +372,8 @@ def install(spec, cb):
         return json.dumps({"ok": False, "message": "Invalid package name"})
     name, sp = m.group(1), m.group(2)
     done = []
+    with _lock:
+        _active[0] += 1
     try:
         plan, seen = [], set()
         old = installed_version(name)
@@ -378,20 +385,24 @@ def install(spec, cb):
         if not plan:
             return json.dumps({"ok": True, "message": "%s is already installed" % name})
         for p in reversed(plan):  # dependencies first
-            cb.log("Installing %s %s" % (p["name"], p["version"]))
-            before = set(_user_dist_dirs())
-            _extract(p["path"])
-            done.append(norm(p["name"]))
-            new = [x for x in _user_dist_dirs() if x not in before]
-            for di in new:
-                for top in _top_levels(di)[:1]:
-                    cb.log("Import test: " + top)
-                    try:
-                        importlib.import_module(top)
-                    except BaseException as e:  # noqa
-                        for k in [k for k in sys.modules if k == top or k.startswith(top + ".")]:
-                            del sys.modules[k]
-                        raise RuntimeError("Installed files for %s but import failed (%s: %s). Rolled back." % (p["name"], type(e).__name__, e))
+            with _lock:  # one extraction at a time, so parallel installs never write the same files together
+                if norm(p["name"]) != norm(name) and installed_version(p["name"]):
+                    cb.log("%s already installed by another install" % p["name"])
+                    continue
+                cb.log("Installing %s %s" % (p["name"], p["version"]))
+                before = set(_user_dist_dirs())
+                _extract(p["path"])
+                done.append(norm(p["name"]))
+                new = [x for x in _user_dist_dirs() if x not in before]
+                for di in new:
+                    for top in _top_levels(di)[:1]:
+                        cb.log("Import test: " + top)
+                        try:
+                            importlib.import_module(top)
+                        except BaseException as e:  # noqa
+                            for k in [k for k in sys.modules if k == top or k.startswith(top + ".")]:
+                                del sys.modules[k]
+                            raise RuntimeError("Installed files for %s but import failed (%s: %s). Rolled back." % (p["name"], type(e).__name__, e))
         cb.progress(100)
         return json.dumps({"ok": True, "message": "Installed " + ", ".join("%s %s" % (p["name"], p["version"]) for p in plan)})
     except BaseException as e:  # noqa
@@ -399,11 +410,14 @@ def install(spec, cb):
             uninstall(n)
         return json.dumps({"ok": False, "message": str(e) or type(e).__name__})
     finally:
-        try:
-            shutil.rmtree(os.path.join(_cfg["dir"], ".cache"), ignore_errors=True)
-            os.makedirs(os.path.join(_cfg["dir"], ".cache"), exist_ok=True)
-        except Exception:  # noqa
-            pass
+        with _lock:
+            _active[0] -= 1
+            if _active[0] <= 0:
+                try:
+                    shutil.rmtree(os.path.join(_cfg["dir"], ".cache"), ignore_errors=True)
+                    os.makedirs(os.path.join(_cfg["dir"], ".cache"), exist_ok=True)
+                except Exception:  # noqa
+                    pass
 
 
 def updates(cb):
