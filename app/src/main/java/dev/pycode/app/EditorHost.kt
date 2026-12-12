@@ -103,6 +103,10 @@ class EditorHost(private val activity: Activity, val web: WebView, private val c
         @JavascriptInterface fun onIdle(id: String) { main.post { cb.onIdle(id) } }
         @JavascriptInterface fun onCursor(id: String, line: Int, col: Int) { main.post { cb.onCursor(id, line, col) } }
         @JavascriptInterface fun onEscape() { main.post { cb.onEscape() } }
+        @JavascriptInterface fun disableAutocomplete() {
+            Prefs.set("autocomplete", false)
+            main.post { android.widget.Toast.makeText(activity, "Suggestions turned off. Turn them on again in Settings → Editor.", android.widget.Toast.LENGTH_LONG).show() }
+        }
         @JavascriptInterface fun onBreakpoints(id: String, json: String) {
             val l = try { val a = JSONArray(json); (0 until a.length()).map { a.getInt(it) } } catch (_: Exception) { emptyList() }
             main.post { cb.onBreakpoints(id, l) }

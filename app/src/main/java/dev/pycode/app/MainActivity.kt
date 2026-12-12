@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         const val M_NEW = 1; const val M_OPEN = 2; const val M_PROJECT = 3; const val M_RUN = 4; const val M_SAVE = 5; const val M_SAVEAS = 6
         const val M_SPLIT = 7; const val M_TERM = 8; const val M_DEBUG = 9; const val M_FIND = 10; const val M_REPLACE = 11; const val M_GOTO = 12
         const val M_FORMAT = 13; const val M_PALETTE = 14; const val M_PKGS = 15; const val M_SETTINGS = 16; const val M_RECENT = 17
-        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23
+        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23; const val M_REPORT = 24
     }
 
     private lateinit var ws: Workspace
@@ -389,12 +389,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         section("Files")
         grid(MI(M_OPEN, R.drawable.ic_m_file, "Open File", "#4D8DF7"), MI(M_PROJECT, R.drawable.ic_folder, "Open Project", "#FFB347"),
             MI(M_RECENT, R.drawable.ic_m_recent, "Recent Files", "#9B7BFF"), MI(M_SAVE, R.drawable.ic_save, "Save", "#35D6A0"), MI(M_SAVEAS, R.drawable.ic_m_saveas, "Save As", "#2FB8E6"))
-        section("Run")
-        grid(MI(M_ENTRY, R.drawable.ic_play, "Run Project", "#3DDC84"), MI(M_DEBUG, R.drawable.ic_m_bug, "Debug", "#FF6B6B"), MI(M_TERM, R.drawable.ic_terminal, "Output", "#FFD43B"))
         section("Edit")
         grid(MI(M_REPLACE, R.drawable.ic_m_replace, "Replace", "#FF7AC6"), MI(M_FORMAT, R.drawable.ic_m_format, "Format Code", "#7DD3FC"))
         section("App")
-        grid(MI(M_PKGS, R.drawable.ic_m_pkg, "Packages", "#FF9F43"), MI(M_SHORTCUTS, R.drawable.ic_m_keys, "Shortcuts", "#A78BFA"), MI(M_SETTINGS, R.drawable.ic_m_settings, "Settings", "#94A3B8"))
+        grid(MI(M_PKGS, R.drawable.ic_m_pkg, "Packages", "#FF9F43"), MI(M_SHORTCUTS, R.drawable.ic_m_keys, "Shortcuts", "#A78BFA"), MI(M_SETTINGS, R.drawable.ic_m_settings, "Settings", "#94A3B8"), MI(M_REPORT, R.drawable.ic_m_mail, "Report a problem", "#FF6B6B"))
         return ScrollView(this).apply { addView(col) }
     }
 
@@ -419,7 +417,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_SPLIT -> { Prefs.set("splitDefault", !Prefs.bool("splitDefault", false)); buildMenu(); applyLayout() }
             M_TERM -> showTerminal(!termVisible); M_DEBUG -> perform(Act.DEBUG); M_ENTRY -> runEntry()
             M_FIND -> perform(Act.FIND); M_REPLACE -> perform(Act.REPLACE); M_GOTO -> perform(Act.GOTO); M_FORMAT -> perform(Act.FORMAT)
-            M_FOLD -> editor.cmd("foldAll"); M_UNDO -> perform(Act.UNDO); M_REDO -> perform(Act.REDO)
+            M_REPORT -> Report.send(this); M_FOLD -> editor.cmd("foldAll"); M_UNDO -> perform(Act.UNDO); M_REDO -> perform(Act.REDO)
             M_EXPORT_FILE -> exportCurrent(); M_PALETTE -> perform(Act.PALETTE)
             M_PKGS -> startActivity(Intent(this, PackagesActivity::class.java))
             M_SHORTCUTS -> startActivity(Intent(this, ShortcutsActivity::class.java))
