@@ -7,7 +7,7 @@ import { python } from "@codemirror/lang-python";
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap,
   foldAll, unfoldAll, indentUnit, syntaxTree } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap, completionStatus,
-  acceptCompletion } from "@codemirror/autocomplete";
+  acceptCompletion, closeCompletion } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, closeSearchPanel, gotoLine,
   search, searchPanelOpen } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
@@ -259,6 +259,36 @@ let palette = { dark: true, bg: "#0D1117", fg: "#E6EDF3", gutterFg: "#6E7681", s
 const tabs = new Map(); // id -> { state, large, dirty, timer }
 let current = null, view = null;
 
+/* Small floating "Close | Turn off" pill that follows the suggestion popup. */
+const acBar = ViewPlugin.fromClass(class {
+  constructor(v) {
+    this.v = v; this.raf = 0;
+    this.el = document.createElement("div");
+    this.el.id = "ac-bar";
+    this.el.innerHTML = '<span data-a="close">\u2715 Close</span><span data-a="off">Turn off</span>';
+    this.el.addEventListener("mousedown", (e) => e.preventDefault());   // keep the editor focused
+    this.el.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const a = e.target && e.target.getAttribute ? e.target.getAttribute("data-a") : null;
+      if (a === "close") closeCompletion(this.v);
+      else if (a === "off") { send("disableAutocomplete"); closeCompletion(this.v); cfg.autocomplete = false; applyDyn(); }
+    });
+    document.body.appendChild(this.el);
+  }
+  update() { cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(() => this.place()); }
+  place() {
+    const tip = document.querySelector(".cm-tooltip-autocomplete");
+    if (!tip || completionStatus(this.v.state) !== "active") { this.el.style.display = "none"; return; }
+    const r = tip.getBoundingClientRect();
+    this.el.style.display = "flex";
+    const h = this.el.offsetHeight || 28;
+    let top = r.top - h - 6; if (top < 4) top = r.bottom + 6;
+    this.el.style.top = top + "px";
+    this.el.style.left = Math.max(4, r.right - this.el.offsetWidth) + "px";
+  }
+  destroy() { cancelAnimationFrame(this.raf); this.el.remove(); }
+});
+
 function dynBundle(large) {
   const e = [];
   if (cfg.lineNumbers) e.push(lineNumbers({ domEventHandlers: { mousedown: (v, line) => { toggleBpAt(v, line.from); return true; } } }));
@@ -271,7 +301,7 @@ function dynBundle(large) {
   if (cfg.autoBrackets) br.push("(", "[", "{");
   if (cfg.autoQuotes) br.push("'", '"');
   if (br.length) e.push(closeBrackets({ brackets: br }));
-  if (cfg.autocomplete && !large) e.push(autocompletion({ override: [pySource], activateOnTyping: true, maxRenderedOptions: 60, icons: false, optionClass: (c) => "cmo-" + (c.type || "text") }));
+  if (cfg.autocomplete && !large) e.push(autocompletion({ override: [pySource], activateOnTyping: true, maxRenderedOptions: 60, icons: false, optionClass: (c) => "cmo-" + (c.type || "text") }), acBar);
   if (cfg.guides && !large) e.push(guidesFor(cfg.tabSize));
   e.push(EditorState.tabSize.of(cfg.tabSize), indentUnit.of(" ".repeat(cfg.indentWidth)));
   return e;
