@@ -50,12 +50,27 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+      - name: Prepare signing key (from GitHub Secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.PYCODE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pycode.keystore"
+            echo "PYCODE_KEYSTORE=$RUNNER_TEMP/pycode.keystore" >> "$GITHUB_ENV"
+            echo "Using the fixed signing key."
+          else
+            echo "::warning::No signing secret found - using a random debug key (this APK cannot update older builds)."
+          fi
+
       - name: Build debug APK
         shell: bash
+        env:
+          PYCODE_KEYSTORE_PASSWORD: ${{ secrets.PYCODE_KEYSTORE_PASSWORD }}
         run: |
           set +e
           gradle :app:assembleDebug --stacktrace \
             -Ppycode.abis="${{ inputs.abis }}" \
+            -Ppycode.versionCode="${{ github.run_number }}" \
             -Ppycode.bundle="${{ inputs.bundle_packages }}" > build.log 2>&1
           code=$?
           echo "=========== ERROR SUMMARY ==========="
