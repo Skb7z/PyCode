@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private lateinit var toolbar: MaterialToolbar
     private lateinit var tabsRow: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
+    private lateinit var titleText: TextView
+    private lateinit var titleLogo: ImageView
     private lateinit var status: TextView
     private lateinit var body: LinearLayout
     private lateinit var webView: WebView
@@ -147,12 +149,21 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         val content = linear(this)
 
         toolbar = MaterialToolbar(this).apply {
-            setBackgroundColor(color(R.color.bg_secondary)); title = "PyCode"; setTitleTextColor(color(R.color.text))
+            setBackgroundColor(color(R.color.bg_secondary))
             navigationIcon = getDrawable(R.drawable.ic_menu)
             setNavigationOnClickListener { drawer.openDrawer(GravityCompat.START) }
             setOnMenuItemClickListener { onMenu(it.itemId) }
         }
         content.addView(toolbar, lp(MATCH, dp(52)))
+        // centred wordmark: small logo + "PyCode" in a premium font
+        val tFont = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.poppins_medium)
+        titleLogo = ImageView(this).apply { setImageResource(R.drawable.pycode_mark); scaleType = ImageView.ScaleType.FIT_CENTER }
+        titleText = TextView(this).apply { textSize = 18f; letterSpacing = 0.03f; includeFontPadding = false; if (tFont != null) typeface = tFont }
+        val titleBox = linear(this, false).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleBox.addView(titleLogo, lp(dp(22), dp(22)).apply { rightMargin = dp(8) })
+        titleBox.addView(titleText, lp(WRAP, WRAP))
+        toolbar.addView(titleBox, androidx.appcompat.widget.Toolbar.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        setTitleMode(false)
         buildMenu()
 
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(color(R.color.bg_main)) }
@@ -267,7 +278,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     private fun buildDrawer(): View {
         val col = linear(this).apply { setBackgroundColor(color(R.color.bg_secondary)); isClickable = true }
-        projectTitle = label(this, "", 17f, R.color.accent).apply { pad(14, 14, 14, 6); setOnClickListener { projectMenu() } }
+        projectTitle = label(this, "", 18f, R.color.accent).apply { setTypeface(typeface, Typeface.BOLD); pad(16, 14, 16, 8); setOnClickListener { projectMenu() } }
         col.addView(projectTitle)
         val files = linear(this)
         val menuPane = buildDrawerMenu().apply { visibility = View.GONE }
@@ -287,31 +298,58 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         col.addView(tabRow, lp(MATCH, WRAP))
         col.addView(View(this).apply { setBackgroundColor(color(R.color.border)) }, lp(MATCH, 1))
         showTab("files")
-        val actions = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row = linear(this, false)
-        row.addView(chip("+ File") { newFileIn(ws.project(curProject)) }); row.addView(chip("+ Folder") { newFolderIn(ws.project(curProject)) })
-        row.addView(chip("Search") { searchProjectDialog() }); row.addView(chip("Project ▾") { projectMenu() })
-        actions.addView(row); files.addView(actions)
+        fun actBox(icon: Int, t: String, hex: String, onClick: () -> Unit): View {
+            val cl = Color.parseColor(hex)
+            return linear(this).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; pad(4, 10, 4, 9); isClickable = true
+                val bg = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color(R.color.bg_editor)); setStroke(dp(1), (cl and 0x00FFFFFF) or 0x40000000) }
+                background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((cl and 0x00FFFFFF) or 0x33000000), bg, null)
+                addView(ImageView(context).apply { setImageResource(icon); setColorFilter(cl) }, lp(dp(22), dp(22)))
+                addView(label(context, t, 11.5f).apply { gravity = Gravity.CENTER; pad(0, 6, 0, 0); maxLines = 1 }, lp(MATCH, WRAP))
+                setOnClickListener { onClick() }
+            }
+        }
+        val actions = linear(this, false).apply { pad(10, 10, 10, 6) }
+        listOf(
+            actBox(R.drawable.ic_m_file, "New file", "#4D8DF7") { newFileIn(ws.project(curProject)) },
+            actBox(R.drawable.ic_folder, "New folder", "#FFB347") { newFolderIn(ws.project(curProject)) },
+            actBox(R.drawable.ic_search, "Search", "#2FB8E6") { searchProjectDialog() },
+            actBox(R.drawable.ic_m_swap, "Projects", "#9B7BFF") { projectMenu() },
+        ).forEachIndexed { i, v -> actions.addView(v, lp(0, WRAP, 1f).apply { if (i > 0) leftMargin = dp(8) }) }
+        files.addView(actions)
         explorerList = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = object : RecyclerView.Adapter<TerminalView.VH>() {
-                override fun onCreateViewHolder(p: ViewGroup, t: Int) = TerminalView.VH(TextView(p.context).apply {
-                    layoutParams = RecyclerView.LayoutParams(MATCH, WRAP); setTextColor(color(R.color.text)); textSize = 14f; pad(8, 9, 8, 9)
-                })
+                override fun onCreateViewHolder(p: ViewGroup, t: Int) = TerminalView.VH(ExplorerRow(p.context))
                 override fun getItemCount() = nodes.size
                 override fun onBindViewHolder(h: TerminalView.VH, i: Int) {
-                    val n = nodes[i]; val tv = h.itemView as TextView
-                    tv.setPadding(dp(10 + n.depth * 16), dp(9), dp(8), dp(9))
-                    val isEntry = !n.f.isDirectory && n.f.relativeTo(ws.project(curProject)).path == ws.entryOf(curProject)
-                    tv.text = (if (n.f.isDirectory) (if (n.f.absolutePath in expanded) "▾ " else "▸ ") else "   ") + n.f.name + (if (isEntry) "  ★" else "")
-                    tv.setOnClickListener { if (n.f.isDirectory) { toggleDir(n.f) } else { openFileTab(n.f); drawer.closeDrawers() } }
-                    tv.setOnLongClickListener { nodeMenu(tv, n.f); true }
+                    val n = nodes[i]; val r = h.itemView as ExplorerRow; val isDir = n.f.isDirectory
+                    (r.indent.layoutParams as LinearLayout.LayoutParams).width = dp(n.depth * 18); r.indent.requestLayout()
+                    r.arrow.text = if (isDir) (if (n.f.absolutePath in expanded) "▾" else "▸") else ""
+                    r.icon.setImageResource(if (isDir) R.drawable.ic_folder else R.drawable.ic_m_file)
+                    r.icon.setColorFilter(if (isDir) Color.parseColor("#FFB347") else fileColor(n.f.name))
+                    r.name.text = n.f.name
+                    val isEntry = !isDir && n.f.relativeTo(ws.project(curProject)).path == ws.entryOf(curProject)
+                    r.star.visibility = if (isEntry) View.VISIBLE else View.GONE
+                    val isCur = !isDir && current?.file?.absolutePath == n.f.absolutePath
+                    r.setBackgroundColor(if (isCur) 0x2235D6A0 else Color.TRANSPARENT)
+                    r.setOnClickListener { if (isDir) { toggleDir(n.f) } else { openFileTab(n.f); drawer.closeDrawers() } }
+                    r.setOnLongClickListener { nodeMenu(r, n.f); true }
                 }
             }
         }
         files.addView(explorerList, lp(MATCH, 0, 1f))
         col.addView(files, lp(MATCH, 0, 1f)); col.addView(menuPane, lp(MATCH, 0, 1f))
         return col
+    }
+
+    private fun setTitleMode(page: Boolean) {
+        titleLogo.visibility = if (page) View.GONE else View.VISIBLE
+        if (page) { titleText.text = "Output"; titleText.setTextColor(color(R.color.text)); return }
+        val sp = android.text.SpannableString("PyCode")
+        sp.setSpan(android.text.style.ForegroundColorSpan(color(R.color.text)), 0, 2, 0)
+        sp.setSpan(android.text.style.ForegroundColorSpan(color(R.color.accent)), 2, 6, 0)
+        titleText.text = sp
     }
 
     /** Hides the keyboard and the text-selection handle that would otherwise float above the drawer / menus. */
@@ -321,33 +359,42 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(drawer.windowToken, 0)
     }
 
+    private fun fileColor(name: String) = Color.parseColor(when (name.substringAfterLast('.', "").lowercase()) {
+        "py" -> "#4D8DF7"; "md", "txt" -> "#9AA7B4"; "json", "js" -> "#FFD43B"; "yml", "yaml" -> "#FF6B6B"; "html", "css" -> "#FF9F43"; else -> "#9AA7B4" })
+
+    private data class MI(val id: Int, val icon: Int, val label: String, val hex: String)
+
     private fun buildDrawerMenu(): View {
         val col = linear(this).apply { pad(12, 2, 12, 24) }
-        val accent = color(R.color.accent)
-        fun section(t: String) = col.addView(label(this, t.uppercase(), 12f, R.color.accent).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.12f; pad(6, 16, 6, 6) })
-        fun box(id: Int, icon: Int, t: String): View = linear(this).apply {
-            pad(14, 14, 14, 14); minimumHeight = dp(88); isClickable = true
-            val bg = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color(R.color.bg_editor)); setStroke(dp(1), color(R.color.border)) }
-            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3335D6A0), bg, null)
-            addView(ImageView(context).apply { setImageResource(icon); setColorFilter(accent) }, lp(dp(26), dp(26)))
-            addView(label(context, t, 14f).apply { setTypeface(typeface, Typeface.BOLD); pad(0, 10, 0, 0); maxLines = 2 }, lp(MATCH, WRAP))
-            setOnClickListener { drawer.closeDrawers(); onMenu(id) }
+        fun section(t: String) = col.addView(label(this, t.uppercase(), 12f, R.color.text_secondary).apply { setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.12f; pad(6, 16, 6, 6) })
+        fun box(m: MI): View {
+            val cl = Color.parseColor(m.hex)
+            return linear(this).apply {
+                pad(14, 14, 14, 12); minimumHeight = dp(92); isClickable = true
+                val bg = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color(R.color.bg_editor)); setStroke(dp(1), (cl and 0x00FFFFFF) or 0x40000000) }
+                background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((cl and 0x00FFFFFF) or 0x33000000), bg, null)
+                val tile = FrameLayout(context).apply { background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor((cl and 0x00FFFFFF) or 0x26000000) } }
+                tile.addView(ImageView(context).apply { setImageResource(m.icon); setColorFilter(cl) }, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+                addView(tile, lp(dp(40), dp(40)))
+                addView(label(context, m.label, 14f).apply { setTypeface(typeface, Typeface.BOLD); pad(0, 10, 0, 0); maxLines = 2 }, lp(MATCH, WRAP))
+                setOnClickListener { drawer.closeDrawers(); onMenu(m.id) }
+            }
         }
-        fun grid(vararg items: Triple<Int, Int, String>) = items.toList().chunked(2).forEach { pair ->
+        fun grid(vararg items: MI) = items.toList().chunked(2).forEach { pair ->
             val row = linear(this, false)
-            pair.forEachIndexed { i, (id, ic, t) -> row.addView(box(id, ic, t), lp(0, WRAP, 1f).apply { setMargins(dp(if (i == 0) 0 else 5), dp(5), dp(if (i == 0 && pair.size == 2) 5 else 0), dp(5)) }) }
+            pair.forEachIndexed { i, m -> row.addView(box(m), lp(0, WRAP, 1f).apply { setMargins(dp(if (i == 0) 0 else 5), dp(5), dp(if (i == 0 && pair.size == 2) 5 else 0), dp(5)) }) }
             if (pair.size == 1) row.addView(View(this), lp(0, 1, 1f))
             col.addView(row, lp(MATCH, WRAP))
         }
         section("Files")
-        grid(Triple(M_OPEN, R.drawable.ic_m_file, "Open File"), Triple(M_PROJECT, R.drawable.ic_folder, "Open Project"),
-            Triple(M_RECENT, R.drawable.ic_m_recent, "Recent Files"), Triple(M_SAVE, R.drawable.ic_save, "Save"), Triple(M_SAVEAS, R.drawable.ic_m_saveas, "Save As"))
+        grid(MI(M_OPEN, R.drawable.ic_m_file, "Open File", "#4D8DF7"), MI(M_PROJECT, R.drawable.ic_folder, "Open Project", "#FFB347"),
+            MI(M_RECENT, R.drawable.ic_m_recent, "Recent Files", "#9B7BFF"), MI(M_SAVE, R.drawable.ic_save, "Save", "#35D6A0"), MI(M_SAVEAS, R.drawable.ic_m_saveas, "Save As", "#2FB8E6"))
         section("Run")
-        grid(Triple(M_ENTRY, R.drawable.ic_play, "Run Project"), Triple(M_DEBUG, R.drawable.ic_m_bug, "Debug"), Triple(M_TERM, R.drawable.ic_terminal, "Output"))
+        grid(MI(M_ENTRY, R.drawable.ic_play, "Run Project", "#3DDC84"), MI(M_DEBUG, R.drawable.ic_m_bug, "Debug", "#FF6B6B"), MI(M_TERM, R.drawable.ic_terminal, "Output", "#FFD43B"))
         section("Edit")
-        grid(Triple(M_REPLACE, R.drawable.ic_m_replace, "Replace"), Triple(M_FORMAT, R.drawable.ic_m_format, "Format Code"))
+        grid(MI(M_REPLACE, R.drawable.ic_m_replace, "Replace", "#FF7AC6"), MI(M_FORMAT, R.drawable.ic_m_format, "Format Code", "#7DD3FC"))
         section("App")
-        grid(Triple(M_PKGS, R.drawable.ic_m_pkg, "Packages"), Triple(M_SHORTCUTS, R.drawable.ic_m_keys, "Shortcuts"), Triple(M_SETTINGS, R.drawable.ic_m_settings, "Settings"))
+        grid(MI(M_PKGS, R.drawable.ic_m_pkg, "Packages", "#FF9F43"), MI(M_SHORTCUTS, R.drawable.ic_m_keys, "Shortcuts", "#A78BFA"), MI(M_SETTINGS, R.drawable.ic_m_settings, "Settings", "#94A3B8"))
         return ScrollView(this).apply { addView(col) }
     }
 
@@ -459,7 +506,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         val page = termVisible && !split
         tabScroll.visibility = if (page) View.GONE else View.VISIBLE
         status.visibility = if (page) View.GONE else View.VISIBLE
-        toolbar.title = if (page) "Output" else "PyCode"
+        if (::titleText.isInitialized) setTitleMode(page)
         buildExtraKeysVisibility()
         when {
             !termVisible -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
@@ -1021,4 +1068,23 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+}
+
+
+/** One row of the file explorer: indent, arrow, coloured icon, name, entry-file star. */
+private class ExplorerRow(ctx: Context) : LinearLayout(ctx) {
+    val indent = View(ctx); val arrow = TextView(ctx); val icon = ImageView(ctx); val name = TextView(ctx); val star = TextView(ctx)
+    init {
+        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+        setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(8), ctx.dp(10))
+        addView(indent, LayoutParams(0, 1))
+        arrow.apply { textSize = 11f; gravity = Gravity.CENTER; setTextColor(0xFF8B949E.toInt()) }
+        addView(arrow, LayoutParams(ctx.dp(16), WRAP))
+        addView(icon, LayoutParams(ctx.dp(20), ctx.dp(20)).apply { rightMargin = ctx.dp(10) })
+        name.apply { textSize = 15f; setTextColor(0xFFE6EDF3.toInt()); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        addView(name, LayoutParams(0, WRAP, 1f))
+        star.apply { text = "★"; textSize = 14f; setTextColor(0xFFFFB347.toInt()) }
+        addView(star, LayoutParams(WRAP, WRAP).apply { rightMargin = ctx.dp(8) })
+    }
 }
