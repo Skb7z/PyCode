@@ -13,16 +13,34 @@ android {
         applicationId = "dev.pycode.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI passes the run number so every build has a higher version and installs over the previous one.
+        val vc = (project.findProperty("pycode.versionCode") as String?)?.toIntOrNull() ?: 1
+        versionCode = vc
+        versionName = "1.0.$vc"
         ndk {
             val abis = (project.findProperty("pycode.abis") as String?) ?: "arm64-v8a"
             abiFilters += abis.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
 
+    // One fixed signing key for every build, so a new APK can update the installed app (keeping its data).
+    // The key is NEVER stored in the repository: GitHub Actions rebuilds it from encrypted Secrets and passes it in
+    // through environment variables. Without them the build falls back to a random debug key.
+    signingConfigs {
+        val ks = System.getenv("PYCODE_KEYSTORE")
+        if (!ks.isNullOrBlank() && file(ks).exists()) {
+            create("pycode") {
+                storeFile = file(ks)
+                storePassword = System.getenv("PYCODE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PYCODE_KEY_ALIAS") ?: "pycode"
+                keyPassword = System.getenv("PYCODE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug { signingConfigs.findByName("pycode")?.let { signingConfig = it } }
+        release { isMinifyEnabled = false; signingConfigs.findByName("pycode")?.let { signingConfig = it } }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
